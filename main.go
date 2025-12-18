@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 	"url_shortner/database"
 )
@@ -17,6 +18,17 @@ type URL struct {
 	Created_At   time.Time `json:"created_at"`
 }
 
+func getOriginalUrl(shortUrl string) (string, error) {
+	result, err := database.FindByShortURL(shortUrl)
+
+	if err == nil {
+		var existing URL
+		result.Decode(&existing)
+		return existing.Original_url, err
+	}
+
+	return shortUrl, err
+}
 func generateUrl(original_url string) string {
 	hasher := md5.New()
 	hasher.Write([]byte(original_url)) // it converts string to byte slice
@@ -39,7 +51,6 @@ func createdEntryToDB(originalURL string) (string, error) {
 	}
 
 	// 2. If not found → create new
-
 	data := URL{
 		Id:           shortURL,
 		Original_url: originalURL,
@@ -54,7 +65,6 @@ func createdEntryToDB(originalURL string) (string, error) {
 
 	return shortURL, nil
 }
-
 
 func root(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "welcome at url shortner")
@@ -87,12 +97,37 @@ func generateShortUrl(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response) //header me set krke response send kr do
 
 }
+func redirect(w http.ResponseWriter, r *http.Request) {
+	fmt.Println("calling redirect function")
+
+	shortUrl := r.URL.Path[len("/redirect/"):]
+	if shortUrl == "" {
+		http.Error(w, "short url missing", http.StatusBadRequest)
+		return
+	}
+
+	originalUrl, err := getOriginalUrl(shortUrl)
+	if err != nil {
+		http.Error(w, "url not found", http.StatusNotFound)
+		return
+	}
+
+	// Ensure URL has protocol
+	if !strings.HasPrefix(originalUrl, "http://") &&
+		!strings.HasPrefix(originalUrl, "https://") {
+		originalUrl = "https://" + originalUrl
+	}
+
+	http.Redirect(w, r, originalUrl, http.StatusFound)
+}
+
 func main() {
 	database.ConnectMongo()
 
 	//handler functions with api routes
 	http.HandleFunc("/", root)
 	http.HandleFunc("/shortUrl", generateShortUrl)
+	http.HandleFunc("/redirect/", redirect)
 
 	const Port = 4000
 	fmt.Printf("Starting server at port %d...\n\n", Port)
@@ -100,5 +135,4 @@ func main() {
 	if err != nil {
 		fmt.Println("Error on starting server:", err)
 	}
-
 }
