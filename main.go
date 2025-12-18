@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+	"url_shortner/database"
 )
 
 type URL struct {
@@ -23,28 +24,42 @@ func generateUrl(original_url string) string {
 	data := hasher.Sum(nil)
 
 	hash := hex.EncodeToString(data)
-	fmt.Println("hashed string or short url : ", hash)
+	fmt.Println("hashed short url : ", hash)
+
 	shortUrl := hash[:8]
 	return shortUrl
 }
-func createdEntryToDB(original_url string) {
-	var short_url = generateUrl(original_url)
-	id := short_url
+func createdEntryToDB(originalURL string) (string, error) {
+	shortURL := generateUrl(originalURL)
+	// 1. Check if URL already exists
+	_, err := database.FindByShortURL(shortURL)
+
+	if err == nil {
+		return shortURL, nil
+	}
+
+	// 2. If not found → create new
+
 	data := URL{
-		Id:           id,
-		Original_url: original_url,
-		Short_url:    short_url,
+		Id:           shortURL,
+		Original_url: originalURL,
+		Short_url:    shortURL,
 		Created_At:   time.Now(),
 	}
-	fmt.Println(data)
 
-	fmt.Println("created at MongoDB")
+	err = database.InsertURL(data)
+	if err != nil {
+		return "", err
+	}
+
+	return shortURL, nil
 }
+
+
 func root(w http.ResponseWriter, r *http.Request) {
-	fmt.Println("root function called")
+	fmt.Fprintln(w, "welcome at url shortner")
 }
 func generateShortUrl(w http.ResponseWriter, r *http.Request) {
-	// url := "https://www.linkedin.com/in/samman-saini-671b09227/"
 	var data struct {
 		URL string `json:"url"`
 	}
@@ -54,21 +69,34 @@ func generateShortUrl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Println("url :", data.URL)
-	short := generateUrl(data.URL)
+	// short := generateUrl(data.URL)
+	// fmt.Println("short url :", short)
+	fmt.Printf("\n")
+	short, err := createdEntryToDB(data.URL)
+	if err != nil {
+		http.Error(w, "database error", http.StatusInternalServerError)
+		return
+	}
 	fmt.Println("short url :", short)
+
+	response := map[string]string{
+		"shortUrl": short,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response) //header me set krke response send kr do
+
 }
 func main() {
-	fmt.Println("starting server at.....")
-	// url := "https://www.linkedin.com/in/samman-saini-671b09227/"
-	// var short_url = generateUrl(url)
-	// fmt.Println("short url : ", short_url)
-	// createdEntryToDB(url)
+	database.ConnectMongo()
 
 	//handler functions with api routes
 	http.HandleFunc("/", root)
 	http.HandleFunc("/shortUrl", generateShortUrl)
 
-	err := http.ListenAndServe(":3000", nil)
+	const Port = 4000
+	fmt.Printf("Starting server at port %d...\n\n", Port)
+	err := http.ListenAndServe(fmt.Sprintf(":%d", Port), nil)
 	if err != nil {
 		fmt.Println("Error on starting server:", err)
 	}
