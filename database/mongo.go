@@ -28,7 +28,7 @@ func ConnectMongo() {
 		log.Fatal("MongoDB connection failed")
 	}
 
-	fmt.Println("✅ MongoDB connected successfully")
+	fmt.Println("MongoDB connected successfully")
 
 	DB = client.Database("url_shortener_db")
 }
